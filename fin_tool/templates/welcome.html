@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Welcome{% endblock %}
+{% block content %}
+<div class="card empty-state">
+  <h2>Welcome to fin_tool</h2>
+  <p>A private finance planner that runs on your machine. Your data stays in a local SQLite file and nothing is sent anywhere.</p>
+  <ol class="steps">
+    <li><strong>Import</strong> a CSV export from your bank (any bank: the columns are detected automatically).</li>
+    <li><strong>Review</strong> the transactions that couldn’t be categorised. Every choice you make teaches it that merchant.</li>
+    <li><strong>Budget</strong>: create a plan, optionally pre-filled from your recent spending.</li>
+    <li><strong>Track</strong> balances, cash flow and budgets on the dashboard, weekly to yearly.</li>
+  </ol>
+  <a class="btn primary" href="{{ url_for('main.import_page') }}">Import your first CSV</a>
+</div>
+{% endblock %}

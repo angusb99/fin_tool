@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Preview import{% endblock %}
+{% block content %}
+{% set roles = [('date', 'Date'), ('description', 'Description'), ('amount', 'Amount (signed)'), ('credit', 'Credit / money in'), ('debit', 'Debit / money out'), ('balance', 'Balance')] %}
+<div class="page-head">
+  <div><h1>Preview import</h1><p class="sub">{{ filename }}</p></div>
+  <a class="btn" href="{{ url_for('main.import_page') }}">Start over</a>
+</div>
+
+<form method="post" action="{{ url_for('main.import_preview') }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <input type="hidden" name="filename" value="{{ filename }}">
+  <input type="hidden" name="remap" value="1">
+
+  <div class="grid-2">
+    <section class="card">
+      <h2>Columns</h2>
+      <p class="muted small">Detected automatically. Adjust if anything looks wrong, then update the preview.</p>
+      <div class="form-row" style="margin-top: 8px">
+        {% for role, label in roles %}
+        <label>{{ label }}
+          <select name="col_{{ role }}">
+            <option value="-1">(none)</option>
+            {% for c in columns %}<option value="{{ loop.index0 }}" {{ 'selected' if mapping[role] == loop.index0 }}>{{ c }}</option>{% endfor %}
+          </select>
+        </label>
+        {% endfor %}
+        <label>Date format
+          <select name="date_format">
+            {% for f in date_formats %}<option value="{{ f }}" {{ 'selected' if mapping.date_format == f }}>{{ f.replace('%d', 'DD').replace('%m', 'MM').replace('%Y', 'YYYY').replace('%y', 'YY').replace('%b', 'Mon').replace('%B', 'Month').replace('%H', 'hh').replace('%M', 'mm').replace('%S', 'ss') }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="form-row" style="margin-top: 12px">
+        <label class="inline"><input type="checkbox" name="has_header" value="1" {{ 'checked' if mapping.has_header }}> First row is a header</label>
+        <label class="inline"><input type="checkbox" name="invert" value="1" {{ 'checked' if mapping.invert }}> Flip signs (purchases show as positive)</label>
+      </div>
+      <details class="table-view">
+        <summary>Raw file (first rows)</summary>
+        <div class="table-wrap"><table class="small">
+          {% for row in raw_sample %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+        </table></div>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>Summary</h2>
+      {% if problems %}
+        {% for p in problems %}<div class="flash error">{{ p }}</div>{% endfor %}
+      {% else %}
+      <dl class="kv">
+        <dt>Transactions read</dt><dd><strong>{{ result.rows|length }}</strong></dd>
+        <dt>Dates</dt><dd>{% if result.date_min %}{{ result.date_min|nice_date }} – {{ result.date_max|nice_date }}{% endif %}</dd>
+        <dt>File order</dt><dd>{{ 'Newest first' if result.order == 'newest_first' else 'Oldest first' }}</dd>
+        <dt>Already imported</dt><dd>{{ duplicates }} (will be skipped)</dd>
+        <dt>New</dt><dd><strong>{{ result.rows|length - duplicates }}</strong></dd>
+        <dt>Auto-categorised</dt><dd>{{ auto }} of {{ result.rows|length }}{% if result.rows %} ({{ (auto / result.rows|length)|pct }}){% endif %}</dd>
+        <dt>Rows skipped</dt><dd>{{ result.errors|length }}</dd>
+      </dl>
+      {% if result.errors %}
+      <details class="table-view"><summary>Show skipped rows</summary>
+        <ul class="small">{% for line, msg in result.errors[:20] %}<li>Line {{ line }}: {{ msg }}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+      {% endif %}
+
+      <h3 style="margin-top: 16px">Import into</h3>
+      <div class="form-row">
+        <select name="account_id" data-new-account="#new-account" aria-label="Account">
+          {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if a.id == account_id }}>{{ a.name }}</option>{% endfor %}
+          <option value="new" {{ 'selected' if account_id is none }}>+ New account…</option>
+        </select>
+        <span id="new-account" class="form-row">
+          <input type="text" name="new_account_name" value="{{ form.get('new_account_name', '') }}" placeholder="Account name" aria-label="New account name">
+          <select name="new_account_kind" aria-label="Account type">
+            {% for k, label in account_kinds %}<option value="{{ k }}" {{ 'selected' if form.get('new_account_kind') == k }}>{{ label }}</option>{% endfor %}
+          </select>
+        </span>
+      </div>
+      <div class="form-row" style="margin-top: 16px">
+        <button class="btn" type="submit">Update preview</button>
+        {% if not problems and result.rows %}
+        <button class="btn primary" type="submit" formaction="{{ url_for('main.import_commit') }}">Import {{ result.rows|length - duplicates }} transactions</button>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</form>
+
+{% if preview %}
+<section class="card">
+  <h2>Preview</h2>
+  <p class="muted small">Most recent {{ preview|length }} rows, with the category they'll get.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Merchant</th><th>Description</th><th>Category</th><th class="num">Amount</th><th class="num">Balance</th></tr></thead>
+    <tbody>
+    {% for p in preview %}
+      <tr {% if p.duplicate %}style="opacity: .5" title="Already imported"{% endif %}>
+        <td>{{ p.row.date|nice_date }}</td>
+        <td class="desc-main">{{ p.row.merchant }}</td>
+        <td><div class="desc-raw" title="{{ p.row.description }}">{{ p.row.description }}</div></td>
+        <td>{{ p.category or '—' }}{% if p.duplicate %} <span class="pill">duplicate</span>{% endif %}</td>
+        <td class="num"><span class="{{ 'pos' if p.row.amount_cents > 0 }}">{{ p.row.amount_cents|money(signed=True) }}</span></td>
+        <td class="num muted">{{ p.row.balance_cents|money if p.row.balance_cents is not none else '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

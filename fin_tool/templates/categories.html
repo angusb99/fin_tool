@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_macros.html" import category_select %}
+{% block title %}Categories & rules{% endblock %}
+{% macro rule_fields(cat_groups, r=None) -%}
+  <label>Text to match <input type="text" name="pattern" value="{{ r.pattern if r else '' }}" required placeholder="e.g. woolworths"></label>
+  <label>How
+    <select name="match_type">
+      {% for v, l in [('contains', 'Contains'), ('starts_with', 'Starts with'), ('exact', 'Is exactly'), ('regex', 'Regular expression')] %}
+      <option value="{{ v }}" {{ 'selected' if r and r.match_type == v }}>{{ l }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>In
+    <select name="field">
+      <option value="description" {{ 'selected' if r and r.field == 'description' }}>Full description</option>
+      <option value="merchant" {{ 'selected' if r and r.field == 'merchant' }}>Cleaned merchant name</option>
+    </select>
+  </label>
+  <label>Money
+    <select name="direction">
+      {% for v, l in [('any', 'In or out'), ('debit', 'Out only'), ('credit', 'In only')] %}
+      <option value="{{ v }}" {{ 'selected' if r and r.direction == v }}>{{ l }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Category {{ category_select(cat_groups, r.category_id if r else None, 'name="category_id" required', 'Choose…') }}</label>
+  <label>Priority <input type="number" name="priority" value="{{ r.priority if r else 100 }}" min="0" max="1000" style="width: 80px"></label>
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Categories & rules</h1><p class="sub">Categories group your spending; rules assign them automatically.</p></div>
+  <form method="post" action="{{ url_for('main.rules_rerun') }}"><button class="btn" type="submit">Re-run categorisation</button></form>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Categories</h2>
+    <p class="muted small">“Transfers” categories are ignored in income and spending totals. Use them for money moving between your own accounts.</p>
+    {% for kind, label in kind_labels.items() %}
+    <h3 style="margin-top: 14px">{{ label }}</h3>
+    <table>
+      <tbody>
+      {% for c in cats if c.kind == kind %}
+        <tr>
+          <td><a href="{{ url_for('main.transactions', category=c.id) }}">{{ c.name }}</a></td>
+          <td class="num muted">{{ c.n }} txns</td>
+          <td class="num" style="width: 1%">
+            <details class="edit" style="text-align: left">
+              <summary>Edit</summary>
+              <form method="post" action="{{ url_for('main.category_edit', cat_id=c.id) }}" class="form-row">
+                <input type="text" name="name" value="{{ c.name }}" aria-label="Name" required>
+                <select name="kind" aria-label="Type">{% for k, l in kind_labels.items() %}<option value="{{ k }}" {{ 'selected' if k == c.kind }}>{{ l }}</option>{% endfor %}</select>
+                <button class="btn primary small" type="submit">Save</button>
+              </form>
+              <form method="post" action="{{ url_for('main.category_delete', cat_id=c.id) }}" class="form-row" style="margin-top: 8px">
+                <label>Move its transactions & rules to
+                  {{ category_select(cat_groups, None, 'name="move_to"', 'Nowhere (uncategorise)') }}
+                </label>
+                <button class="btn small danger" data-confirm="Confirm delete">Delete</button>
+              </form>
+            </details>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endfor %}
+    <h3 style="margin-top: 16px">Add a category</h3>
+    <form method="post" action="{{ url_for('main.category_create') }}" class="form-row">
+      <input type="text" name="name" placeholder="Name" aria-label="Category name" required>
+      <select name="kind" aria-label="Type">{% for k, l in kind_labels.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+      <button class="btn primary" type="submit">Add</button>
+    </form>
+  </section>
+
+  <section class="card" id="rules">
+    <h2>Add a rule</h2>
+    <p class="muted small">Matching is case-insensitive. Your rules (priority ≥ 50) beat what fin_tool has learned from you; built-in rules (priority &lt; 50) only apply when nothing else does. Manually categorised transactions are never changed.</p>
+    <form method="post" action="{{ url_for('main.rule_create') }}" data-rule-test class="stack">
+      <div class="form-row">{{ rule_fields(cat_groups) }}</div>
+      <div><button class="btn primary" type="submit">Add rule</button></div>
+      <div class="rule-test" aria-live="polite"></div>
+    </form>
+  </section>
+</div>
+
+{% set own = rules|selectattr('is_builtin', 'equalto', 0)|list %}
+{% set builtin = rules|selectattr('is_builtin', 'equalto', 1)|list %}
+{% macro rules_table(items) -%}
+<div class="table-wrap"><table>
+  <thead><tr><th>Match</th><th>Category</th><th class="num">Priority</th><th class="num">Applied to</th><th></th></tr></thead>
+  <tbody>
+  {% for r in items %}
+    <tr>
+      <td>
+        <span class="muted small">{{ {'contains': 'contains', 'starts_with': 'starts with', 'exact': 'is', 'regex': 'regex'}[r.match_type] }}</span>
+        <span class="code">{{ r.pattern }}</span>
+        {% if r.field == 'merchant' %}<span class="pill">merchant</span>{% endif %}
+        {% if r.direction != 'any' %}<span class="pill">{{ 'money out' if r.direction == 'debit' else 'money in' }}</span>{% endif %}
+      </td>
+      <td>{{ r.category_name }}</td>
+      <td class="num">{{ r.priority }}</td>
+      <td class="num">{% if r.hits %}<a href="{{ url_for('main.transactions', rule=r.id) }}">{{ r.hits }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+      <td class="num" style="width: 1%">
+        <details class="edit" style="text-align: left">
+          <summary>Edit</summary>
+          <form method="post" action="{{ url_for('main.rule_edit', rule_id=r.id) }}" data-rule-test class="stack">
+            <div class="form-row">{{ rule_fields(cat_groups, r) }}</div>
+            <div class="form-row"><button class="btn primary small" type="submit">Save</button></div>
+            <div class="rule-test" aria-live="polite"></div>
+          </form>
+          <form method="post" action="{{ url_for('main.rule_delete', rule_id=r.id) }}" style="margin-top: 8px">
+            <button class="btn small danger" data-confirm="Confirm delete">Delete rule</button>
+          </form>
+        </details>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{%- endmacro %}
+
+<section class="card">
+  <h2>Your rules</h2>
+  {% if own %}{{ rules_table(own) }}{% else %}<p class="muted">None yet. Create them above, or tick “Rule” on the Review page.</p>{% endif %}
+  <details style="margin-top: 16px">
+    <summary>Built-in rules ({{ builtin|length }})</summary>
+    <div style="margin-top: 10px">{{ rules_table(builtin) }}</div>
+  </details>
+</section>
+{% endblock %}

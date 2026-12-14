@@ -1,0 +1,79 @@
+{% macro category_select(cat_groups, selected=None, attrs='', blank='Uncategorised') -%}
+<select {{ attrs|safe }}>
+  <option value="" {{ 'selected' if not selected }}>{{ blank }}</option>
+  {% for label, cats in cat_groups %}
+  <optgroup label="{{ label }}">
+    {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if c.id == selected }}>{{ c.name }}</option>{% endfor %}
+  </optgroup>
+  {% endfor %}
+</select>
+{%- endmacro %}
+
+{% macro source_pill(source) -%}
+{% if source == 'manual' %}<span class="pill manual" title="You chose this category">You</span>
+{% elif source == 'rule' %}<span class="pill rule" title="Set by a categorisation rule">Rule</span>
+{% elif source == 'learned' %}<span class="pill learned" title="Learned from how you categorised this merchant before">Learned</span>{% endif %}
+{%- endmacro %}
+
+{% macro amount(cents) -%}
+<span class="{{ 'pos' if cents > 0 }}">{{ cents|money(signed=True) }}</span>
+{%- endmacro %}
+
+{% macro status_badge(s) -%}
+<span class="status {{ s.code }}"><span class="ico" aria-hidden="true">{{ s.icon }}</span>{{ s.label }}</span>
+{%- endmacro %}
+
+{% macro meter(line, income=False) -%}
+{% set pct = [line.pct * 100, 100]|min %}
+<div class="meter {{ 'good-income' if income else (line.status.code if line.status.code in ('warning', 'critical') else '') }}"
+     role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (line.pct * 100)|round|int }}"
+     aria-label="{{ line.name }}: {{ line.pct|pct }} of budget">
+  <div class="fill" style="width: {{ pct }}%"></div>
+  {% if not income and line.pace_pct > 0 and line.pace_pct < 1 %}
+    <div class="pace" style="left: {{ line.pace_pct * 100 }}%" title="Where you'd be at an even pace"></div>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro delta(value, up_is_good=True, suffix='') -%}
+{% if value is none %}<span class="delta">Not enough history to compare</span>
+{% else %}
+  {% set good = (value > 0) == up_is_good %}
+  <span class="delta"><span class="{{ 'good' if good else 'bad' }}">{{ '▲' if value > 0 else '▼' }} {{ (value|abs)|pct }}</span> {{ suffix }}</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro range_filters(rng, nav, accounts=None, account_id=None, endpoint='main.dashboard') -%}
+<form class="filters" method="get" action="{{ url_for(endpoint) }}">
+  {% if accounts and accounts|length > 1 %}
+  <select id="f-account" name="account" data-autosubmit aria-label="Account">
+    <option value="">All accounts</option>
+    {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if a.id == account_id }}>{{ a.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <select name="gran" data-autosubmit aria-label="Time scale">
+    {% for g, label in GRAN_LABELS.items() %}<option value="{{ g }}" {{ 'selected' if g == rng.gran }}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="span" data-span aria-label="Range">
+    {% for value, label in SPANS %}
+      {% if value == '1' %}{% set text = 'This ' ~ GRAN_NOUN[rng.gran] %}
+      {% elif value in ('all', 'custom') %}{% set text = label %}
+      {% else %}{% set text = 'Last ' ~ value ~ ' ' ~ GRAN_NOUN[rng.gran] ~ 's' %}{% endif %}
+      <option value="{{ value }}" {{ 'selected' if value == rng.span }}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  <span class="custom-range form-row" {{ 'hidden' if rng.span != 'custom' }}>
+    <input type="date" name="from" value="{{ request.args.get('from', rng.start.isoformat()) }}" aria-label="From">
+    <input type="date" name="to" value="{{ request.args.get('to', rng.periods[-1].last_day.isoformat() if rng.periods else '') }}" aria-label="To">
+    <button class="btn" type="submit">Apply</button>
+  </span>
+  {% if request.args.get('at') and rng.span not in ('all', 'custom') %}<input type="hidden" name="at" value="{{ request.args.get('at') }}">{% endif %}
+  {% if nav.prev %}
+  <span class="seg">
+    <a href="{{ url_with(**nav.prev) }}" aria-label="Earlier" title="Earlier">‹</a>
+    {% if 'is_current' in nav %}<a href="{{ url_with(at=None) }}" class="{{ 'disabled' if nav.is_current }}">Today</a>{% endif %}
+    <a href="{{ url_with(**nav.next) }}" aria-label="Later" title="Later">›</a>
+  </span>
+  {% endif %}
+</form>
+{%- endmacro %}

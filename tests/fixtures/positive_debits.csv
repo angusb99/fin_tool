@@ -1,0 +1,4 @@
+Transaction Date,Narrative,Debit Amount,Credit Amount
+2026-09-01,BUNNINGS 123,"$1,234.56",
+2026-09-02,REFUND BUNNINGS 123,,$34.56
+2026-09-03,BAD ROW WITHOUT AMOUNT,,

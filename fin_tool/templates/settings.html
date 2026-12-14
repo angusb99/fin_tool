@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Settings</h1><p class="sub">How time periods are counted across the dashboard and budgets.</p></div></div>
+<form method="post" class="card stack" style="max-width: 760px">
+  <div class="form-row">
+    <label>Week starts on
+      <select name="week_start">
+        {% for d in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] %}
+        <option value="{{ loop.index0 }}" {{ 'selected' if settings.week_start == loop.index0|string }}>{{ d }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Fortnights start on (any date in the cycle, e.g. a payday)
+      <input type="date" name="fortnight_anchor" value="{{ settings.fortnight_anchor }}">
+    </label>
+  </div>
+  <div class="form-row">
+    <label>Months start on day
+      <input type="number" name="month_start_day" min="1" max="28" value="{{ settings.month_start_day }}">
+    </label>
+    <label>Years start in
+      <select name="year_start_month">
+        {% for m in ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] %}
+        <option value="{{ loop.index }}" {{ 'selected' if settings.year_start_month == loop.index|string }}>{{ m }}{{ ' (Australian financial year)' if loop.index == 7 }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <p class="small muted">Set “months start on” to your payday (e.g. 15) to track pay-cycle months instead of calendar months. Quarters and years follow the year start month.</p>
+  <div class="form-row">
+    <label>Default time scale
+      <select name="default_granularity">
+        {% for g, l in GRAN_LABELS.items() %}<option value="{{ g }}" {{ 'selected' if settings.default_granularity == g }}>{{ l }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Default range
+      <select name="default_span">
+        {% for v, l in SPANS if v != 'custom' %}<option value="{{ v }}" {{ 'selected' if settings.default_span == v }}>{{ l }}{{ ' periods' if v not in ('1', 'all') }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Currency symbol
+      <input type="text" name="currency_symbol" value="{{ settings.currency_symbol }}" maxlength="4" style="width: 70px">
+    </label>
+  </div>
+  <div><button class="btn primary" type="submit">Save settings</button></div>
+</form>
+{% endblock %}

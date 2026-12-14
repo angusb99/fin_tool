@@ -6,3 +6,9 @@
 # Thumbnails and resource forks
 ._*
 Data/
+# Python / local app state (your database and uploads live in instance/)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+instance/

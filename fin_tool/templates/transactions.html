@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "_macros.html" import category_select, source_pill, amount %}
+{% block title %}Transactions{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Transactions</h1>
+    <p class="sub">{{ count }} transaction{{ 's' if count != 1 }} · in {{ money_in|money }} · out {{ (-money_out)|money }}</p>
+  </div>
+  <a class="btn" href="{{ url_for('main.export_csv', **request.args.to_dict()) }}">Export CSV</a>
+</div>
+
+<form class="filters card" method="get" style="padding: 12px 14px">
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Search description…" aria-label="Search">
+  <select name="account" aria-label="Account" data-autosubmit>
+    <option value="">All accounts</option>
+    {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if f.account == a.id|string }}>{{ a.name }}</option>{% endfor %}
+  </select>
+  <select name="category" aria-label="Category" data-autosubmit>
+    <option value="">All categories</option>
+    <option value="none" {{ 'selected' if f.category == 'none' }}>Uncategorised</option>
+    {% for label, cats in cat_groups %}<optgroup label="{{ label }}">
+      {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if f.category == c.id|string }}>{{ c.name }}</option>{% endfor %}
+    </optgroup>{% endfor %}
+  </select>
+  <select name="kind" aria-label="Type" data-autosubmit>
+    <option value="">Any type</option>
+    <option value="expense" {{ 'selected' if f.kind == 'expense' }}>Spending</option>
+    <option value="income" {{ 'selected' if f.kind == 'income' }}>Income</option>
+    <option value="transfer" {{ 'selected' if f.kind == 'transfer' }}>Transfers</option>
+  </select>
+  <select name="source" aria-label="Categorised by" data-autosubmit>
+    <option value="">Categorised by anyone</option>
+    <option value="manual" {{ 'selected' if f.source == 'manual' }}>Categorised by you</option>
+    <option value="auto" {{ 'selected' if f.source == 'auto' }}>Auto (rules + learned)</option>
+    <option value="rule" {{ 'selected' if f.source == 'rule' }}>By a rule</option>
+    <option value="learned" {{ 'selected' if f.source == 'learned' }}>Learned</option>
+  </select>
+  <input type="date" name="from" value="{{ f['from'] }}" aria-label="From date">
+  <input type="date" name="to" value="{{ f.to }}" aria-label="To date">
+  <select name="sort" aria-label="Sort" data-autosubmit>
+    <option value="date_desc" {{ 'selected' if f.sort in ('', 'date_desc') }}>Newest first</option>
+    <option value="date_asc" {{ 'selected' if f.sort == 'date_asc' }}>Oldest first</option>
+    <option value="amount_asc" {{ 'selected' if f.sort == 'amount_asc' }}>Biggest spend first</option>
+    <option value="amount_desc" {{ 'selected' if f.sort == 'amount_desc' }}>Biggest income first</option>
+  </select>
+  {% if f.merchant %}<input type="hidden" name="merchant" value="{{ f.merchant }}"><span class="pill">Merchant: {{ f.merchant }}</span>{% endif %}
+  {% if f.rule %}<input type="hidden" name="rule" value="{{ f.rule }}"><span class="pill">Rule #{{ f.rule }}</span>{% endif %}
+  {% if f['import'] %}<input type="hidden" name="import" value="{{ f['import'] }}"><span class="pill">Import #{{ f['import'] }}</span>{% endif %}
+  <button class="btn primary" type="submit">Filter</button>
+  {% if request.args %}<a class="btn" href="{{ url_for('main.transactions') }}">Clear</a>{% endif %}
+</form>
+
+<section class="card">
+  <div class="bulk-bar" hidden>
+    <strong><span class="n">0</span> selected</strong>
+    {{ category_select(cat_groups, None, 'aria-label="Category for selected"', 'Automatic (reset)') }}
+    <button type="button" class="btn primary small apply">Set category</button>
+  </div>
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="txns">
+    <thead><tr>
+      <th><input type="checkbox" id="check-all" aria-label="Select all on this page"></th>
+      <th>Date</th><th>Description</th><th>Account</th><th>Category</th><th class="num">Amount</th><th class="num">Balance</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr data-id="{{ r.id }}" data-merchant="{{ r.merchant_key }}">
+        <td><input type="checkbox" class="row-check" value="{{ r.id }}" aria-label="Select transaction"></td>
+        <td class="num" style="text-align:left">{{ r.date|nice_date }}</td>
+        <td>
+          <div class="desc-main">{{ r.merchant }}</div>
+          <div class="desc-raw" title="{{ r.description }}">{{ r.description }}</div>
+        </td>
+        <td class="muted">{{ r.account_name }}</td>
+        <td class="cat-cell">
+          {{ category_select(cat_groups, r.category_id, 'class="cat-select" data-id="' ~ r.id ~ '" aria-label="Category"') }}
+          {{ source_pill(r.category_source) }}
+        </td>
+        <td class="num">{{ amount(r.amount_cents) }}</td>
+        <td class="num muted">{{ r.balance_cents|money if r.balance_cents is not none else '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if pages > 1 %}
+  <div class="pager">
+    <span class="muted">Page {{ page }} of {{ pages }}</span>
+    <span class="seg">
+      <a href="{{ url_with(page=page - 1) }}" class="{{ 'disabled' if page <= 1 }}">‹ Newer</a>
+      <a href="{{ url_with(page=page + 1) }}" class="{{ 'disabled' if page >= pages }}">Older ›</a>
+    </span>
+  </div>
+  {% endif %}
+  <p class="small muted" style="margin-top: 12px">Changing a category also teaches fin_tool: other transactions from the same merchant follow along (unless you set them yourself). Pick “Uncategorised” to hand a transaction back to automatic categorisation.</p>
+  {% else %}
+    <p class="muted">No transactions match these filters.</p>
+  {% endif %}
+</section>
+{% endblock %}

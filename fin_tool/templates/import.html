@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Import{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Import transactions</h1><p class="sub">Upload a CSV export from your bank. You'll see a preview before anything is saved.</p></div></div>
+
+<div class="grid-2">
+  <section class="card">
+    <form method="post" action="{{ url_for('main.import_preview') }}" enctype="multipart/form-data" class="stack">
+      <label>CSV file
+        <input type="file" name="file" accept=".csv,.txt,text/csv" required>
+      </label>
+      <label>Into account
+        <select name="account_id" data-new-account="#new-account">
+          {% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}
+          <option value="new" {{ 'selected' if not accounts }}>+ New account…</option>
+        </select>
+      </label>
+      <div id="new-account" class="form-row">
+        <label>Account name <input type="text" name="new_account_name" placeholder="e.g. Everyday"></label>
+        <label>Type
+          <select name="new_account_kind">{% for k, label in account_kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+        </label>
+      </div>
+      <div><button class="btn primary" type="submit">Preview import</button></div>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Tips</h2>
+    <ul class="small muted">
+      <li>Export from your internet banking as <strong>CSV</strong>. Any date range is fine.</li>
+      <li>Overlapping exports are safe: transactions already imported are detected and skipped.</li>
+      <li>Single “Amount” columns and separate “Credit/Debit” columns both work, with or without a header row.</li>
+      <li>If your bank includes a running balance, it's used to chart the account balance exactly.</li>
+      <li>Imported the wrong file? Undo it below or on the Accounts page.</li>
+    </ul>
+  </section>
+</div>
+
+{% if history %}
+<section class="card">
+  <h2>Recent imports</h2>
+  <table>
+    <thead><tr><th>When</th><th>Account</th><th>File</th><th class="num">Rows</th><th class="num">Added</th><th class="num">Duplicates skipped</th><th></th></tr></thead>
+    <tbody>
+    {% for i in history %}
+      <tr>
+        <td>{{ i.imported_at }}</td><td>{{ i.account_name }}</td><td class="muted">{{ i.filename }}</td>
+        <td class="num">{{ i.rows_total }}</td>
+        <td class="num"><a href="{{ url_for('main.transactions', **{'import': i.id}) }}">{{ i.rows_added }}</a></td>
+        <td class="num">{{ i.rows_duplicate }}</td>
+        <td class="num"><form class="inline" method="post" action="{{ url_for('main.undo_import', import_id=i.id) }}"><button class="btn small danger" data-confirm="Delete {{ i.rows_added }} txns?">Undo</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

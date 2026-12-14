@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Accounts{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Accounts</h1><p class="sub">Each CSV is imported into an account. Balances come from the bank's running balance when available.</p></div></div>
+
+<section class="card">
+  {% if accounts %}
+  <table>
+    <thead><tr><th>Account</th><th>Type</th><th class="num">Transactions</th><th>Date range</th><th class="num">Balance</th><th></th></tr></thead>
+    <tbody>
+    {% for x in accounts %}
+      <tr>
+        <td><a href="{{ url_for('main.transactions', account=x.a.id) }}">{{ x.a.name }}</a></td>
+        <td class="muted">{{ dict(kinds)[x.a.kind] if x.a.kind in dict(kinds) else x.a.kind }}</td>
+        <td class="num">{{ x.stats.n }}</td>
+        <td class="muted">{% if x.stats.first %}{{ x.stats.first|nice_date }} – {{ x.stats.last|nice_date }}{% else %}—{% endif %}</td>
+        <td class="num">{{ x.balance|money }}</td>
+        <td class="num">
+          <details class="edit" style="text-align: left">
+            <summary>Edit</summary>
+            <form method="post" action="{{ url_for('main.account_edit', account_id=x.a.id) }}" class="form-row">
+              <label>Name <input type="text" name="name" value="{{ x.a.name }}" required></label>
+              <label>Type <select name="kind">{% for k, label in kinds %}<option value="{{ k }}" {{ 'selected' if k == x.a.kind }}>{{ label }}</option>{% endfor %}</select></label>
+              <label>Opening balance <input type="text" name="opening_balance" value="{{ '%.2f'|format(x.a.opening_balance_cents / 100) }}" style="width: 120px"></label>
+              <button class="btn primary" type="submit">Save</button>
+            </form>
+            <p class="small muted">Opening balance is only used when the bank's CSV has no balance column{{ ' (this account has one)' if x.stats.with_bal else '' }}.</p>
+            <form method="post" action="{{ url_for('main.account_delete', account_id=x.a.id) }}">
+              <button class="btn small danger" data-confirm="Really delete {{ x.stats.n }} transactions?">Delete account</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No accounts yet. <a href="{{ url_for('main.import_page') }}">Import a CSV</a> to create one.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Add an account</h2>
+  <form method="post" action="{{ url_for('main.account_create') }}" class="form-row">
+    <label>Name <input type="text" name="name" required></label>
+    <label>Type <select name="kind">{% for k, label in kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></label>
+    <label>Opening balance <input type="text" name="opening_balance" value="0.00" style="width: 120px"></label>
+    <button class="btn primary" type="submit">Add</button>
+  </form>
+</section>
+
+{% if history %}
+<section class="card">
+  <h2>Import history</h2>
+  <table>
+    <thead><tr><th>When</th><th>Account</th><th>File</th><th class="num">Added</th><th class="num">Duplicates skipped</th><th></th></tr></thead>
+    <tbody>
+    {% for i in history %}
+      <tr>
+        <td>{{ i.imported_at }}</td><td>{{ i.account_name }}</td><td class="muted">{{ i.filename }}</td>
+        <td class="num"><a href="{{ url_for('main.transactions', **{'import': i.id}) }}">{{ i.rows_added }}</a></td>
+        <td class="num">{{ i.rows_duplicate }}</td>
+        <td class="num"><form class="inline" method="post" action="{{ url_for('main.undo_import', import_id=i.id) }}"><button class="btn small danger" data-confirm="Delete {{ i.rows_added }} txns?">Undo import</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

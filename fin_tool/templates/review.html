@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import category_select %}
+{% block title %}Review{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Review</h1>
+    <p class="sub"><span id="remaining">{{ uncategorised_count }}</span> uncategorised transactions, grouped by merchant</p>
+  </div>
+  <div class="form-row">
+    <a class="btn" href="{{ url_for('main.transactions', source='auto') }}">Check auto-categorised ({{ auto_count }})</a>
+    <form method="post" action="{{ url_for('main.rules_rerun') }}" class="inline"><button class="btn" type="submit">Re-run rules</button></form>
+  </div>
+</div>
+
+<section class="card">
+  {% if groups %}
+  <p class="muted small">Pick a category for each merchant. It applies to all its uncategorised transactions and future imports from the same merchant.
+    Tick “Rule” to also match any description containing the text (handy when a merchant appears under slightly different names).</p>
+  {% for g in groups %}
+  <div class="review-row" data-key="{{ g.merchant_key }}">
+    <div>
+      <div class="desc-main">{{ g.merchant }}</div>
+      <div class="desc-raw" title="{{ g.sample }}">{{ g.sample }}</div>
+    </div>
+    <div class="small">
+      <div><strong>{{ g.n }}</strong> transaction{{ 's' if g.n != 1 }} · <span class="{{ 'pos' if g.total > 0 }}">{{ g.total|money(signed=True) }}</span></div>
+      <div class="muted">{{ g.first|nice_date }}{% if g.first != g.last %} – {{ g.last|nice_date }}{% endif %}</div>
+    </div>
+    <div class="stack" style="--gap: 6px">
+      {{ category_select(cat_groups, None, 'aria-label="Category for ' ~ g.merchant|e ~ '"', 'Choose category…') }}
+      <label class="rule-opt"><input type="checkbox"> Rule: contains <input type="text" class="pattern" value="{{ g.merchant }}" aria-label="Rule text"></label>
+    </div>
+    <div><button class="btn primary save" type="button">Save</button></div>
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="empty-state">
+    <h2>All caught up</h2>
+    <p>Every transaction has a category. You can double-check the automatic ones, or head to the dashboard.</p>
+    <a class="btn primary" href="{{ url_for('main.dashboard') }}">Go to dashboard</a>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

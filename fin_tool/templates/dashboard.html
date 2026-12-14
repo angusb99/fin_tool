@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_filters, delta, meter, status_badge %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+{% set noun = GRAN_NOUN[rng.gran] %}
+{% set ns = namespace() %}
+{% set ns.cat_base = {'from': rng.start.isoformat(), 'to': rng.periods[-1].last_day.isoformat() if rng.periods else rng.start.isoformat()} %}
+{% if account_id %}{% set _ = ns.cat_base.update({'account': account_id}) %}{% endif %}
+
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="sub">{{ rng.label }} · {{ GRAN_LABELS[rng.gran] }}</p>
+  </div>
+</div>
+{{ range_filters(rng, nav, accounts, account_id) }}
+
+{% if uncategorised_count %}
+<a class="notice" href="{{ url_for('main.review') }}">
+  <span><strong>{{ uncategorised_count }}</strong> transaction{{ 's' if uncategorised_count != 1 }} still need a category. Uncategorised money out counts as spending until you sort it.</span>
+  <span>Review →</span>
+</a>
+{% endif %}
+
+<section class="hero-row">
+  <div class="card">
+    <div class="hero-label">{{ 'Balance' if account_balances|length == 1 else 'Balance across accounts' }}</div>
+    <div class="hero-value">{{ total_balance|money }}</div>
+    <div class="muted small">as at {{ as_of|nice_date }}</div>
+    {% if account_balances|length > 1 %}
+    <ul class="acct-list">
+      {% for b in account_balances %}
+      <li><span class="key-line" style="background: var(--s{{ b.slot }})"></span><span class="name">{{ b.account.name }}</span><span class="num">{{ b.balance|money }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="label">Income</div>
+      <div class="value">{{ totals.income|money0 }}</div>
+      {{ delta(deltas.income, True, compare_label) }}
+    </div>
+    <div class="tile">
+      <div class="label">Spending</div>
+      <div class="value">{{ totals.spending|money0 }}</div>
+      {{ delta(deltas.spending, False, compare_label) }}
+    </div>
+    <div class="tile">
+      <div class="label">Net saved</div>
+      <div class="value">{{ totals.net|money0(signed=True) }}</div>
+      <span class="delta">{% if totals.savings_rate is not none %}{{ totals.savings_rate|pct }} of income saved{% else %}No income in range{% endif %}</span>
+    </div>
+    <div class="tile">
+      <div class="label">Average spending per {{ noun }}</div>
+      <div class="value">{{ avg_spending|money0 }}</div>
+      <span class="delta">over {{ rng.periods|length }} {{ noun }}{{ 's' if rng.periods|length != 1 }}</span>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div><h2>Balance over time</h2><p class="muted small">End-of-day balance{{ ', per account and combined' if balance_chart.series|length > 1 }}</p></div>
+  </div>
+  <div class="chart" data-chart="lineChart" data-source="balance-data" data-height="260" data-label="Balance over time"></div>
+  <script type="application/json" id="balance-data">{{ balance_chart|tojson }}</script>
+  <details class="table-view">
+    <summary>Show as table</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Date</th>{% for s in balance_chart.series %}<th class="num">{{ s.name }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% set step = [1, (balance_chart.dates|length // 40)]|max %}
+        {% for d in balance_chart.dates %}{% if loop.index0 % step == 0 or loop.last %}{% set i = loop.index0 %}
+        <tr><td>{{ d|nice_date }}</td>{% for s in balance_chart.series %}{% set v = s['values'][i] %}<td class="num">{{ (v * 100)|money if v is not none else '—' }}</td>{% endfor %}</tr>
+        {% endif %}{% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head">
+      <div><h2>Income vs spending</h2><p class="muted small">Per {{ noun }} · transfers between your accounts are excluded</p></div>
+    </div>
+    <div class="chart" data-chart="columnChart" data-source="cash-data" data-height="240" data-label="Income versus spending per {{ noun }}"></div>
+    <script type="application/json" id="cash-data">{{ cash_chart|tojson }}</script>
+    <details class="table-view">
+      <summary>Show as table</summary>
+      <div class="table-wrap"><table>
+        <thead><tr><th>{{ noun|capitalize }}</th><th class="num">Income</th><th class="num">Spending</th><th class="num">Net</th></tr></thead>
+        <tbody>
+        {% for f in flows %}
+          <tr><td>{{ f.period.long_label }}</td><td class="num">{{ f.income|money }}</td><td class="num">{{ f.spending|money }}</td><td class="num">{{ f.net|money(signed=True) }}</td></tr>
+        {% endfor %}
+        </tbody>
+        <tfoot><tr><td>Total</td><td class="num">{{ totals.income|money }}</td><td class="num">{{ totals.spending|money }}</td><td class="num">{{ totals.net|money(signed=True) }}</td></tr></tfoot>
+      </table></div>
+    </details>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2>Spending by category</h2><p class="muted small">{{ rng.label }} · click a category to see its transactions</p></div>
+    </div>
+    {% if cat_items %}
+    {% set maxv = cat_items[0].total if cat_items[0].total > 0 else 1 %}
+    <ul class="bar-list">
+      {% for c in cat_items %}
+      {% set width = [[(c.total / maxv * 100), 0]|max, 100]|min %}
+      <li>
+        {% if c.category_id != 'other' %}
+          {% set args = dict(ns.cat_base, category=(c.category_id if c.category_id is not none else 'none'), kind='expense') %}
+          <a class="row-link" href="{{ url_for('main.transactions', **args) }}">
+        {% endif %}
+          <span class="bl-label" title="{{ c.name }}">{{ c.name }}</span>
+          <span class="bl-track"><span class="bl-bar" style="width: {{ width }}%"></span></span>
+          <span class="bl-value">{{ c.total|money0 }} <span class="muted">{{ (c.total / totals.spending)|pct if totals.spending > 0 else '' }}</span></span>
+        {% if c.category_id != 'other' %}</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+      <p class="muted">No spending in this range.</p>
+    {% endif %}
+    {% if income_categories %}
+    <details class="table-view">
+      <summary>Income by category</summary>
+      <table><tbody>
+        {% for c in income_categories %}<tr><td>{{ c.name }}</td><td class="num">{{ c.count }} txns</td><td class="num">{{ c.total|money }}</td></tr>{% endfor %}
+      </tbody></table>
+    </details>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    {% if budget %}
+    <div class="card-head">
+      <div>
+        <h2>Budget · {{ budget.period.long_label }}</h2>
+        <p class="muted small">{{ plan.name }}{% if budget.ongoing %} · {{ budget.elapsed|pct }} of the {{ noun }} gone{% endif %}</p>
+      </div>
+      <a href="{{ url_for('main.budgets', gran=rng.gran, at=budget.period.start.isoformat(), account=account_id) }}">Details →</a>
+    </div>
+    {% if budget.expense_lines %}
+    <ul class="budget-list">
+      <li>
+        <div class="bl-top"><strong>All budgeted spending</strong><span class="figs"><strong>{{ budget.total_actual|money0 }}</strong> of {{ budget.total_budget|money0 }}</span></div>
+        {{ meter({'pct': budget.total_pct, 'pace_pct': budget.elapsed, 'status': budget.total_status, 'name': 'All budgeted spending'}) }}
+        <div class="bl-bottom">{{ status_badge(budget.total_status) }}<span>{{ (budget.total_budget - budget.total_actual)|money0 }} {{ 'left' if budget.total_budget >= budget.total_actual else 'over' }}</span></div>
+      </li>
+      {% for l in (budget.expense_lines|sort(attribute='pct', reverse=True))[:6] %}
+      <li>
+        <div class="bl-top"><span>{{ l.name }}</span><span class="figs"><strong>{{ l.actual|money0 }}</strong> of {{ l.budget|money0 }}</span></div>
+        {{ meter(l) }}
+        <div class="bl-bottom">{{ status_badge(l.status) }}<span>{{ (l.remaining|abs)|money0 }} {{ 'left' if l.remaining >= 0 else 'over' }}</span></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if budget.expense_lines|length > 6 %}<p class="small muted">+ {{ budget.expense_lines|length - 6 }} more on the Budgets page.</p>{% endif %}
+    {% else %}
+      <p class="muted">Your plan “{{ plan.name }}” has no spending budgets yet. <a href="{{ url_for('main.budgets', plan=plan.id) }}">Add some →</a></p>
+    {% endif %}
+    {% else %}
+    <div class="card-head"><h2>Budget</h2></div>
+    <p class="muted">You haven’t made a budget yet. fin_tool can suggest one from your last 3 months of spending.</p>
+    <form method="post" action="{{ url_for('main.plan_create') }}" class="form-row">
+      <input type="text" name="name" value="My budget" aria-label="Plan name">
+      <button class="btn primary" type="submit">Create a budget</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div><h2>Top merchants</h2><p class="muted small">By spending, {{ rng.label }}</p></div></div>
+    {% if merchants %}
+    <table>
+      <thead><tr><th>Merchant</th><th>Category</th><th class="num">Visits</th><th class="num">Spent</th></tr></thead>
+      <tbody>
+      {% for m in merchants %}
+        <tr>
+          <td><a href="{{ url_for('main.transactions', merchant=m.merchant_key, **ns.cat_base) }}">{{ m.merchant }}</a></td>
+          <td class="muted">{{ m.category }}</td>
+          <td class="num">{{ m.count }}</td>
+          <td class="num">{{ m.total|money }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">No spending in this range.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}
