@@ -99,6 +99,11 @@ DEFAULT_SETTINGS: Dict[str, str] = {
     "fortnight_anchor": "2024-01-01",
     "default_granularity": "month",
     "default_span": "6",
+    # optional AI category suggestions on the Review page
+    "llm_provider": "anthropic",     # anthropic | openai
+    "llm_model": "claude-opus-5-5",  # Claude model
+    "openai_model": "gpt-5-mini",
+    "openai_base_url": "",           # blank = api.openai.com; or any OpenAI-compatible server
 }
 
 

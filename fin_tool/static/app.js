@@ -168,33 +168,122 @@
 
   /* --- review queue --- */
   function initReview() {
-    document.querySelectorAll('.review-row').forEach((row) => {
+    const rows = () => Array.from(document.querySelectorAll('.review-row'));
+
+    // Save one merchant row. Returns true if the page is about to reload.
+    async function saveRow(row) {
       const btn = row.querySelector('button.save');
-      btn.addEventListener('click', async () => {
-        const cat = row.querySelector('select').value;
-        if (!cat) { toast('Pick a category first.'); return; }
-        const ruleBox = row.querySelector('input[type=checkbox]');
-        btn.disabled = true;
-        try {
-          const r = await postJSON('/api/review', {
-            merchant_key: row.dataset.key,
-            category_id: cat,
-            create_rule: ruleBox.checked,
-            pattern: row.querySelector('input.pattern').value,
-          });
-          if (r.rule_id) { location.reload(); return; }
-          row.remove();
-          const counter = document.getElementById('remaining');
-          if (counter) counter.textContent = r.remaining;
-          const badge = document.querySelector('.topbar .badge');
-          if (badge) { if (r.remaining) badge.textContent = r.remaining; else badge.remove(); }
-          if (!document.querySelector('.review-row')) location.reload();
-        } catch (e) {
-          toast(e.message);
-          btn.disabled = false;
+      const cat = row.querySelector('select').value;
+      if (!cat) { toast('Pick a category first.'); return false; }
+      const ruleBox = row.querySelector('input[type=checkbox]');
+      btn.disabled = true;
+      try {
+        const r = await postJSON('/api/review', {
+          merchant_key: row.dataset.key,
+          category_id: cat,
+          create_rule: ruleBox.checked,
+          pattern: row.querySelector('input.pattern').value,
+        });
+        if (r.rule_id) { location.reload(); return true; }
+        row.remove();
+        const counter = document.getElementById('remaining');
+        if (counter) counter.textContent = r.remaining;
+        const badge = document.querySelector('.topbar .badge');
+        if (badge) { if (r.remaining) badge.textContent = r.remaining; else badge.remove(); }
+        if (!document.querySelector('.review-row')) { location.reload(); return true; }
+        return false;
+      } catch (e) {
+        btn.disabled = false;
+        throw e;
+      }
+    }
+
+    rows().forEach((row) => {
+      row.querySelector('button.save').addEventListener('click', () => {
+        saveRow(row).then(updateSaveAll).catch((e) => toast(e.message));
+      });
+      // Changing the category by hand means it's no longer the AI's pick.
+      row.querySelector('select').addEventListener('change', () => {
+        if (row.dataset.aiCategory && row.querySelector('select').value !== row.dataset.aiCategory) {
+          row.classList.remove('ai-suggested');
+          updateSaveAll();
         }
       });
     });
+
+    const suggestBtn = document.getElementById('ai-suggest');
+    const saveAllBtn = document.getElementById('ai-save-all');
+
+    function updateSaveAll() {
+      if (!saveAllBtn) return;
+      const n = document.querySelectorAll('.review-row.ai-suggested').length;
+      saveAllBtn.hidden = n === 0;
+      saveAllBtn.textContent = 'Save ' + n + ' AI suggestion' + (n === 1 ? '' : 's');
+    }
+
+    if (suggestBtn) {
+      suggestBtn.addEventListener('click', async () => {
+        const label = suggestBtn.textContent;
+        suggestBtn.disabled = true;
+        suggestBtn.textContent = 'Asking ' + (suggestBtn.dataset.provider || 'AI') + '…';
+        try {
+          const r = await postJSON('/api/review/suggest', { merchant_keys: rows().map((row) => row.dataset.key) });
+          const byKey = new Map(r.suggestions.map((s) => [s.merchant_key, s]));
+          let placed = 0, unsure = 0;
+          rows().forEach((row) => {
+            const s = byKey.get(row.dataset.key);
+            const note = row.querySelector('.ai-note');
+            if (!s) return;
+            note.hidden = false;
+            note.className = 'ai-note small';
+            if (s.category_id === null) {
+              unsure += 1;
+              note.textContent = 'AI unsure' + (s.reason ? ': ' + s.reason : '');
+              note.classList.add('unsure');
+              return;
+            }
+            placed += 1;
+            const select = row.querySelector('select');
+            select.value = String(s.category_id);
+            row.dataset.aiCategory = String(s.category_id);
+            row.classList.add('ai-suggested');
+            note.textContent = 'AI · ' + s.confidence + ' confidence' + (s.reason ? ' · ' + s.reason : '');
+            note.classList.add('conf-' + s.confidence);
+          });
+          updateSaveAll();
+          let msg = (suggestBtn.dataset.provider || 'AI') + ' suggested categories for ' + placed + ' merchant' + (placed === 1 ? '' : 's');
+          if (unsure) msg += ' (' + unsure + ' unsure)';
+          if (r.total > r.asked) msg += '. Only the first ' + r.asked + ' were sent; run it again after saving.';
+          toast(msg + '. Check them, then save.');
+        } catch (e) {
+          toast(e.message);
+        } finally {
+          suggestBtn.disabled = false;
+          suggestBtn.textContent = label;
+        }
+      });
+    }
+
+    if (saveAllBtn) {
+      saveAllBtn.addEventListener('click', async () => {
+        saveAllBtn.disabled = true;
+        let saved = 0;
+        try {
+          for (const row of Array.from(document.querySelectorAll('.review-row.ai-suggested'))) {
+            if (!row.isConnected) continue;
+            const reloading = await saveRow(row);
+            saved += 1;
+            if (reloading) return;
+          }
+          toast('Saved ' + saved + ' suggestion' + (saved === 1 ? '' : 's') + '.');
+        } catch (e) {
+          toast(e.message);
+        } finally {
+          saveAllBtn.disabled = false;
+          updateSaveAll();
+        }
+      });
+    }
   }
 
   /* --- live rule tester --- */

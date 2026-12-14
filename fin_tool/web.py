@@ -14,7 +14,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, jsonify, redi
                    request, url_for)
 
 from . import budgets as budget_mod
-from . import importer, reports
+from . import importer, llm, reports
 from . import today as get_today
 from .categorise import Rule, recategorise, set_manual_category, validate_rule
 from .db import get_db, set_setting
@@ -349,7 +349,44 @@ def review():
     ).fetchall()
     auto_count = conn.execute(
         "SELECT COUNT(*) FROM transactions WHERE category_source IN ('rule', 'learned')").fetchone()[0]
-    return render_template("review.html", groups=groups, cat_groups=categories_by_kind(conn), auto_count=auto_count)
+    ai = llm.resolve(current_settings(), current_app.config["LLM_KEY_DIR"])
+    return render_template("review.html", groups=groups, cat_groups=categories_by_kind(conn), auto_count=auto_count,
+                           ai=ai, ai_limit=llm.MAX_MERCHANTS)
+
+
+@bp.post("/api/review/suggest")
+def api_review_suggest():
+    """Ask Claude to suggest categories for uncategorised merchants. Saves nothing."""
+    conn = get_db()
+    settings = current_settings()
+    ai = llm.resolve(settings, current_app.config["LLM_KEY_DIR"])
+    if not ai:
+        return jsonify({"ok": False, "error": "Add an API key in Settings first."}), 400
+    data = request.get_json(silent=True) or {}
+    wanted = data.get("merchant_keys")
+    rows = conn.execute(
+        "SELECT merchant_key, MIN(merchant) AS merchant, COUNT(*) AS n, SUM(amount_cents) AS total, "
+        "MAX(description) AS sample FROM transactions WHERE category_id IS NULL GROUP BY merchant_key "
+        "ORDER BY n DESC, ABS(SUM(amount_cents)) DESC"
+    ).fetchall()
+    if isinstance(wanted, list):
+        wanted = {str(k) for k in wanted}
+        rows = [r for r in rows if r["merchant_key"] in wanted]
+    merchants = [llm.Merchant(r["merchant_key"], r["merchant"], r["sample"], r["n"], r["total"]) for r in rows]
+    categories = [llm.Category(r["id"], r["name"], r["kind"])
+                  for r in conn.execute("SELECT id, name, kind FROM categories ORDER BY kind, name")]
+    try:
+        suggestions = llm.suggest(merchants, categories, ai, settings.get("currency_symbol", "$"))
+    except llm.LLMError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 502
+    return jsonify({
+        "ok": True,
+        "asked": min(len(merchants), llm.MAX_MERCHANTS),
+        "total": len(merchants),
+        "provider": ai.provider.label,
+        "model": ai.model,
+        "suggestions": [s.__dict__ for s in suggestions],
+    })
 
 
 @bp.post("/api/review")
@@ -890,4 +927,50 @@ def settings():
         conn.commit()
         flash("Settings saved.", "success")
         return redirect(url_for("main.settings"))
-    return render_template("settings.html")
+    keys = {}
+    for p in llm.PROVIDERS.values():
+        key, source = llm.active_key(current_app.config["LLM_KEY_DIR"], p)
+        keys[p.id] = {"source": source, "mask": llm.mask(key) if key else None}
+    return render_template("settings.html", ai_providers=llm.PROVIDERS, ai_keys=keys, claude_models=llm.CLAUDE_MODELS,
+                           openai_suggestions=llm.OPENAI_MODEL_SUGGESTIONS,
+                           ai_ready=llm.resolve(current_settings(), current_app.config["LLM_KEY_DIR"]) is not None)
+
+
+@bp.post("/settings/ai")
+def settings_ai():
+    conn = get_db()
+    f = request.form
+    key_dir = current_app.config["LLM_KEY_DIR"]
+    base_url = (f.get("openai_base_url") or "").strip().rstrip("/")
+    problem = llm.base_url_problem(base_url)
+    new_keys = {}
+    for p in llm.PROVIDERS.values():
+        key = (f.get(f"{p.id}_api_key") or "").strip()
+        if key:
+            problem = problem or llm.key_problem(key)
+            new_keys[p] = key
+    if problem:
+        flash(problem, "error")
+        return redirect(url_for("main.settings") + "#ai")
+    if f.get("llm_provider") in llm.PROVIDERS:
+        set_setting(conn, "llm_provider", f["llm_provider"])
+    if f.get("llm_model") in llm.CLAUDE_MODELS:
+        set_setting(conn, "llm_model", f["llm_model"])
+    if "openai_model" in f:
+        set_setting(conn, "openai_model", (f.get("openai_model") or "").strip()[:100] or llm.OPENAI.default_model)
+    if "openai_base_url" in f:
+        set_setting(conn, "openai_base_url", base_url)
+    conn.commit()
+    for p, key in new_keys.items():
+        llm.save_key(key_dir, p, key)
+    flash("AI settings saved" + (" (API key stored)." if new_keys else "."), "success")
+    return redirect(url_for("main.settings") + "#ai")
+
+
+@bp.post("/settings/ai/remove")
+def settings_ai_remove():
+    provider = llm.PROVIDERS.get(request.form.get("provider", ""))
+    if provider:
+        llm.delete_key(current_app.config["LLM_KEY_DIR"], provider)
+        flash(f"{provider.label} API key removed.", "success")
+    return redirect(url_for("main.settings") + "#ai")

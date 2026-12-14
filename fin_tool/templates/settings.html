@@ -43,4 +43,72 @@
   </div>
   <div><button class="btn primary" type="submit">Save settings</button></div>
 </form>
+
+<section class="card stack" id="ai" style="max-width: 760px">
+  <div>
+    <h2>AI category suggestions <span class="muted small">(optional)</span></h2>
+    <p class="small muted">With an API key from Anthropic (Claude) or OpenAI, the Review page can suggest categories for merchants your rules don't recognise.
+      You check every suggestion before it's saved. When you press “Suggest with AI”, each uncategorised merchant's name, one sample
+      bank description, its transaction count, direction (in/out) and typical amount, plus your category names, are sent to the provider you choose below.
+      Account names, balances, dates and notes are never sent. Nothing is sent until you press the button. Usage is billed to your account with that provider.
+      Keys are stored in the instance folder, readable only by you, and never in the database.</p>
+  </div>
+  {% macro key_status(p) -%}
+    {% set k = ai_keys[p.id] %}
+    {% if k.source == 'saved' %}<strong>Key saved</strong> <code>{{ k.mask }}</code>
+    {% elif k.source == 'env' %}<strong>Using {{ p.env_var }}</strong> from the environment <code>{{ k.mask }}</code>
+    {% else %}<span class="muted">No key set{{ ' (or set ' ~ p.env_var ~ ' before starting the app)' }}.</span>{% endif %}
+  {%- endmacro %}
+  <form method="post" action="{{ url_for('main.settings_ai') }}" class="stack">
+    <div class="form-row">
+      <label>Use
+        <select name="llm_provider">
+          {% for p in ai_providers.values() %}<option value="{{ p.id }}" {{ 'selected' if settings.llm_provider == p.id }}>{{ p.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <p class="small {{ '' if ai_ready else 'muted' }}" style="align-self: end">{{ 'Ready: “Suggest with AI” is on the Review page.' if ai_ready else 'Not set up yet: add a key for the provider you pick.' }}</p>
+    </div>
+
+    <fieldset class="stack">
+      <legend><strong>Claude (Anthropic)</strong></legend>
+      <p class="small">{{ key_status(ai_providers.anthropic) }} Get a key at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">platform.claude.com</a>.</p>
+      <div class="form-row">
+        <label>{{ 'Replace API key' if ai_keys.anthropic.source == 'saved' else 'API key' }}
+          <input type="password" name="anthropic_api_key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" style="min-width: 300px">
+        </label>
+        <label>Model
+          <select name="llm_model">
+            {% for value, label in claude_models.items() %}<option value="{{ value }}" {{ 'selected' if settings.llm_model == value }}>{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="stack">
+      <legend><strong>OpenAI</strong></legend>
+      <p class="small">{{ key_status(ai_providers.openai) }} Get a key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">platform.openai.com</a>.</p>
+      <div class="form-row">
+        <label>{{ 'Replace API key' if ai_keys.openai.source == 'saved' else 'API key' }}
+          <input type="password" name="openai_api_key" autocomplete="off" spellcheck="false" placeholder="sk-…" style="min-width: 300px">
+        </label>
+        <label>Model
+          <input type="text" name="openai_model" list="openai-models" value="{{ settings.openai_model }}" spellcheck="false" maxlength="100">
+          <datalist id="openai-models">{% for m in openai_suggestions %}<option value="{{ m }}">{% endfor %}</datalist>
+        </label>
+      </div>
+      <label>Base URL <span class="muted small">(optional: leave blank for api.openai.com, or point at any OpenAI-compatible server, such as a local model, which may not need a key)</span>
+        <input type="url" name="openai_base_url" value="{{ settings.openai_base_url }}" placeholder="https://api.openai.com/v1" spellcheck="false">
+      </label>
+      <p class="small muted">Type any model id your account can use; it needs to support structured (JSON schema) outputs.</p>
+    </fieldset>
+
+    <div class="form-row"><button class="btn primary" type="submit">Save AI settings</button></div>
+  </form>
+  {% for p in ai_providers.values() if ai_keys[p.id].source == 'saved' %}
+  <form method="post" action="{{ url_for('main.settings_ai_remove') }}" class="inline">
+    <input type="hidden" name="provider" value="{{ p.id }}">
+    <button class="btn danger small" type="submit">Remove saved {{ p.label }} key</button>
+  </form>
+  {% endfor %}
+</section>
 {% endblock %}

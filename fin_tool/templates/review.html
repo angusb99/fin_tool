@@ -8,6 +8,14 @@
     <p class="sub"><span id="remaining">{{ uncategorised_count }}</span> uncategorised transactions, grouped by merchant</p>
   </div>
   <div class="form-row">
+    {% if groups %}
+      {% if ai %}
+      <button class="btn" type="button" id="ai-suggest" data-provider="{{ ai.provider.label }}" title="Sends merchant names and sample descriptions to {{ ai.provider.label }} ({{ ai.model }}){{ ', first ' ~ ai_limit ~ ' merchants' if groups|length > ai_limit }}">Suggest with AI</button>
+      <button class="btn primary" type="button" id="ai-save-all" hidden>Save all suggestions</button>
+      {% else %}
+      <a class="btn" href="{{ url_for('main.settings') }}#ai" title="Add a Claude API key to get category suggestions">Set up AI suggestions</a>
+      {% endif %}
+    {% endif %}
     <a class="btn" href="{{ url_for('main.transactions', source='auto') }}">Check auto-categorised ({{ auto_count }})</a>
     <form method="post" action="{{ url_for('main.rules_rerun') }}" class="inline"><button class="btn" type="submit">Re-run rules</button></form>
   </div>
@@ -29,6 +37,7 @@
     </div>
     <div class="stack" style="--gap: 6px">
       {{ category_select(cat_groups, None, 'aria-label="Category for ' ~ g.merchant|e ~ '"', 'Choose category…') }}
+      <div class="ai-note small" hidden></div>
       <label class="rule-opt"><input type="checkbox"> Rule: contains <input type="text" class="pattern" value="{{ g.merchant }}" aria-label="Rule text"></label>
     </div>
     <div><button class="btn primary save" type="button">Save</button></div>

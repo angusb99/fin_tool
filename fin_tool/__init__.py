@@ -28,6 +28,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     app.config.from_mapping(
         DATABASE=os.environ.get("FIN_TOOL_DB", str(instance / "finance.db")),
         UPLOAD_DIR=str(instance / "uploads"),
+        LLM_KEY_DIR=str(instance),  # where optional AI API keys are saved (anthropic_api_key, openai_api_key)
         MAX_CONTENT_LENGTH=25 * 1024 * 1024,
         TODAY=None,  # tests can pin "today"
     )

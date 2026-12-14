@@ -12,6 +12,12 @@ FIXTURES = Path(__file__).parent / "fixtures"
 TODAY = date(2026, 12, 14)
 
 
+@pytest.fixture(autouse=True)
+def _no_env_api_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
 @pytest.fixture
 def app(tmp_path):
     return create_app({
@@ -19,6 +25,7 @@ def app(tmp_path):
         "SECRET_KEY": "test",
         "DATABASE": str(tmp_path / "test.db"),
         "UPLOAD_DIR": str(tmp_path / "uploads"),
+        "LLM_KEY_DIR": str(tmp_path / "keys"),
         "TODAY": TODAY,
     })
 
