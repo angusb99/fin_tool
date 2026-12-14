@@ -23,6 +23,16 @@ Command-line alternatives:
 
 Set `FIN_TOOL_DB=/path/to/file.db` to use a different database file.
 
+### Docker
+
+```bash
+docker compose up -d --build                # http://127.0.0.1:5050
+docker compose exec fin_tool python -m fin_tool import Data/Transactions.csv --account Everyday
+docker compose down
+```
+
+`instance/` is mounted into the container, so the database, secret key and uploads stay on your machine and survive rebuilds. The same files work whether you run the app with Docker or directly. `Data/` is mounted read-only for command-line imports. The port is published on `127.0.0.1` only.
+
 ## Features
 
 | Area | What it does |
@@ -41,6 +51,7 @@ Categories have a type: **spending**, **income** or **transfer**. Transfers (int
 ## Development
 
 ```bash
+.venv/bin/pip install -r requirements-dev.txt   # adds pytest
 .venv/bin/python -m pytest -q
 ```
 

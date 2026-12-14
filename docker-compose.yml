@@ -1,0 +1,11 @@
+services:
+  fin_tool:
+    build: .
+    image: fin_tool
+    container_name: fin_tool
+    ports:
+      - "127.0.0.1:5050:5050"   # localhost only
+    volumes:
+      - ./instance:/app/instance   # database, secret key, uploads (persists between runs)
+      - ./Data:/app/Data:ro        # bank CSVs, for command-line imports
+    restart: unless-stopped
